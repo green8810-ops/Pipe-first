@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <title>パイプカット計算</title>
+  <style>
+    :root{--bg:#f4f6f8;--card:#fff;--text:#111827;--muted:#6b7280;--line:#d1d5db;--main:#111827;--accent:#2563eb}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue","Yu Gothic",Meiryo,sans-serif}
+    header{background:var(--main);color:#fff;padding:18px 16px;position:sticky;top:0;z-index:5}
+    header h1{margin:0;font-size:20px}
+    header p{margin:6px 0 0;color:#d1d5db;font-size:13px}
+    main{max-width:920px;margin:0 auto;padding:14px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+    h2{font-size:17px;margin:0 0 12px}
+    h3{font-size:16px;margin:0 0 8px}
+    label{display:block;font-size:13px;font-weight:700;margin:10px 0 6px}
+    input,select{width:100%;font-size:16px;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .cutRow{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;align-items:end;border-bottom:1px solid #e5e7eb;padding-bottom:10px;margin-bottom:10px}
+    button{border:0;border-radius:10px;padding:12px 14px;font-size:15px;font-weight:800;cursor:pointer}
+    .btn{background:var(--accent);color:#fff}
+    .btn2{background:#e5e7eb;color:#111827}
+    .btnDanger{background:#fee2e2;color:#991b1b}
+    .rowBtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+    table{width:100%;border-collapse:collapse;font-size:14px}
+    th,td{border-bottom:1px solid #e5e7eb;padding:9px;text-align:left;vertical-align:top}
+    th{background:#f9fafb}
+    .small{font-size:12px;color:var(--muted)}
+    .resultBox{border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin:10px 0;background:#fbfdff}
+    .bar{height:12px;background:#e5e7eb;border-radius:99px;overflow:hidden;margin-top:8px}
+    .fill{height:100%;background:#111827}
+    .pill{display:inline-block;background:#eef2ff;color:#3730a3;border-radius:999px;padding:3px 8px;margin:2px;font-size:12px;font-weight:700}
+    .waste{color:#b45309;font-weight:800}
+    .hidden{display:none}
+    @media(max-width:640px){.grid,.cutRow{grid-template-columns:1fr}button{width:100%}}
+    @media print{header,.noPrint,.inputCard{display:none!important}body{background:#fff}main{max-width:none;padding:0}.card{box-shadow:none;border:0}}
+  </style>
+</head>
+<body>
+<header>
+  <h1>パイプカット計算</h1>
+  <p>材料選択・定尺・切り代・切断順・端材・印刷/PDF</p>
+</header>
+
+<main>
+  <section class="card inputCard">
+    <h2>基本設定</h2>
+    <div class="grid">
+      <div><label>案件名</label><input id="jobName" placeholder="例：架台A / 現場名"></div>
+      <div>
+        <label>材料</label>
+        <select id="material">
+          <option>角パイプ 50×50</option><option>角パイプ 40×40</option><option>角パイプ 30×30</option>
+          <option>丸パイプ</option><option>アングル</option><option>チャンネル</option><option>フラットバー</option><option>その他</option>
+        </select>
+      </div>
+      <div><label>定尺 mm</label><input id="stockLength" type="number" inputmode="numeric" value="5500"></div>
+      <div><label>切り代 mm</label><input id="kerf" type="number" inputmode="numeric" value="3"></div>
+    </div>
+    <div id="customMaterialBox" class="hidden"><label>その他の材料名</label><input id="customMaterial" placeholder="例：Cチャン 100×50"></div>
+  </section>
+
+  <section class="card inputCard">
+    <h2>カット寸法</h2>
+    <div id="cutRows"></div>
+    <div class="rowBtns">
+      <button class="btn2" id="addRowBtn" type="button">＋ 行を追加</button>
+      <button class="btn2" id="sampleBtn" type="button">サンプル入力</button>
+      <button class="btnDanger" id="clearBtn" type="button">クリア</button>
+    </div>
+  </section>
+
+  <section class="card inputCard">
+    <h2>計算</h2>
+    <div class="rowBtns">
+      <button class="btn" id="calcBtn" type="button">計算する</button>
+      <button class="btn2" id="printBtn" type="button">印刷 / PDF保存</button>
+    </div>
+    <p class="small">PDF保存は印刷画面で「PDFに保存」を選んでください。</p>
+  </section>
+
+  <section class="card"><h2>結果</h2><div id="summary" class="small">まだ計算されていません。</div></section>
+  <section class="card"><h2>切断指示書</h2><div id="results" class="small">まだありません。</div></section>
+  <section class="card"><h2>端材一覧</h2><div id="wastes" class="small">まだありません。</div></section>
+</main>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const cutRows = $("cutRows");
+
+  function escapeHtml(str){return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));}
+
+  function createRow(length="", qty="", note=""){
+    const wrap = document.createElement("div");
+    wrap.className = "cutRow";
+    wrap.innerHTML =
+      '<div><label>寸法 mm</label><input class="len" type="number" inputmode="numeric" value="'+length+'" placeholder="例：1200"></div>'+
+      '<div><label>本数</label><input class="qty" type="number" inputmode="numeric" value="'+qty+'" placeholder="例：4"></div>'+
+      '<div><label>メモ</label><input class="note" value="'+note+'" placeholder="任意"></div>'+
+      '<div><button class="btnDanger delBtn" type="button">削除</button></div>';
+    wrap.querySelector(".delBtn").addEventListener("click", () => wrap.remove());
+    cutRows.appendChild(wrap);
+  }
+
+  function clearRows(){cutRows.innerHTML = "";}
+
+  function sample(){
+    clearRows();
+    $("jobName").value = "サンプル架台";
+    $("material").value = "角パイプ 50×50";
+    $("stockLength").value = 5500;
+    $("kerf").value = 3;
+    createRow(1200,4,"柱");
+    createRow(900,3,"横材");
+    createRow(750,6,"補強");
+  }
+
+  function getMaterialName(){
+    const m = $("material").value;
+    return m === "その他" ? ($("customMaterial").value.trim() || "その他") : m;
+  }
+
+  function calculate(){
+    const stock = Number($("stockLength").value);
+    const kerf = Number($("kerf").value) || 0;
+    if(!stock || stock <= 0){ alert("定尺を入力してください"); return; }
+
+    let pieces = [];
+    document.querySelectorAll(".cutRow").forEach((row, idx)=>{
+      const len = Number(row.querySelector(".len").value);
+      const qty = Number(row.querySelector(".qty").value);
+      const note = row.querySelector(".note").value.trim();
+      if(len > 0 && qty > 0){
+        for(let i=0;i<qty;i++){ pieces.push({len:len, note:note, originalIndex:idx+1}); }
+      }
+    });
+    if(pieces.length === 0){ alert("カット寸法を入力してください"); return; }
+    if(pieces.some(p => p.len > stock)){ alert("定尺より長い寸法があります"); return; }
+
+    pieces.sort((a,b)=>b.len-a.len);
+    let bars = [];
+    pieces.forEach(piece=>{
+      let placed = false;
+      for(const bar of bars){
+        const add = bar.cuts.length === 0 ? piece.len : piece.len + kerf;
+        if(bar.used + add <= stock){
+          bar.cuts.push(piece); bar.used += add; placed = true; break;
+        }
+      }
+      if(!placed){ bars.push({cuts:[piece], used:piece.len}); }
+    });
+    render(bars, stock, kerf, pieces);
+  }
+
+  function render(bars, stock, kerf, pieces){
+    const job = $("jobName").value.trim() || "未入力";
+    const material = getMaterialName();
+    const totalCutLength = pieces.reduce((s,p)=>s+p.len,0);
+    const totalKerf = bars.reduce((s,b)=>s+Math.max(0,b.cuts.length-1)*kerf,0);
+    const totalStock = bars.length * stock;
+    const totalWaste = totalStock - totalCutLength - totalKerf;
+
+    $("summary").innerHTML =
+      '<table>'+
+      '<tr><th>案件名</th><td>'+escapeHtml(job)+'</td></tr>'+
+      '<tr><th>材料</th><td>'+escapeHtml(material)+'</td></tr>'+
+      '<tr><th>定尺</th><td>'+stock+' mm</td></tr>'+
+      '<tr><th>切り代</th><td>'+kerf+' mm</td></tr>'+
+      '<tr><th>必要定尺</th><td><b>'+bars.length+' 本</b></td></tr>'+
+      '<tr><th>総カット長</th><td>'+totalCutLength+' mm</td></tr>'+
+      '<tr><th>総切り代</th><td>'+totalKerf+' mm</td></tr>'+
+      '<tr><th>総端材</th><td><b>'+totalWaste+' mm</b></td></tr>'+
+      '</table>';
+
+    let html = "";
+    bars.forEach((bar, i)=>{
+      const waste = stock - bar.used;
+      const rate = Math.min(100, Math.round(bar.used / stock * 100));
+      html += '<div class="resultBox">'+
+        '<h3>'+(i+1)+'本目 <span class="small">使用 '+bar.used+'mm / 余り <span class="waste">'+waste+'mm</span></span></h3>'+
+        '<div>'+bar.cuts.map((c,idx)=>'<span class="pill">'+(idx+1)+'. '+c.len+'mm'+(c.note ? ' / '+escapeHtml(c.note) : '')+'</span>').join("")+'</div>'+
+        '<div class="bar"><div class="fill" style="width:'+rate+'%"></div></div>'+
+        '<p class="small">切断順：'+bar.cuts.map(c=>c.len+"mm").join(" → ")+'</p>'+
+      '</div>';
+    });
+    $("results").innerHTML = html;
+
+    $("wastes").innerHTML = '<table><tr><th>材料</th><th>端材</th><th>目安</th></tr>'+
+      bars.map((b,i)=>{
+        const waste = stock - b.used;
+        return '<tr><td>'+(i+1)+'本目</td><td>'+waste+' mm</td><td>'+(waste >= 300 ? '保管候補' : '短い端材')+'</td></tr>';
+      }).join("")+'</table>';
+  }
+
+  $("addRowBtn").addEventListener("click",()=>createRow());
+  $("sampleBtn").addEventListener("click",sample);
+  $("clearBtn").addEventListener("click",()=>{clearRows();createRow();$("results").textContent="まだありません。";$("wastes").textContent="まだありません。";$("summary").textContent="まだ計算されていません。";});
+  $("calcBtn").addEventListener("click",calculate);
+  $("printBtn").addEventListener("click",()=>window.print());
+  $("material").addEventListener("change",()=>{$("customMaterialBox").classList.toggle("hidden", $("material").value !== "その他");});
+  createRow();
+})();
+</script>
+</body>
+</html>
